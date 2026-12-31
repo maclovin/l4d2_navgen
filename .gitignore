@@ -1,9 +1,10 @@
-# Settings of each machine; l4d2_navgen.example.ini is the one to commit
-l4d2_navgen.ini
-
 # Files the script leaves when something fails, or while it runs
 navgen_error.log
 navgen_tmp*
+
+# What scripts/build_exe.cmd makes
+build/
+bin/
 
 # Python
 __pycache__/

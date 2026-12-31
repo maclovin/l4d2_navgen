@@ -9,8 +9,8 @@
 The game can only open compiled maps. If the game's maps folder already has a .bsp
 newer than the .vmf, that one is used; otherwise the script compiles a temporary copy.
 
-Folders, compilers and game options of this machine can be changed in l4d2_navgen.ini,
-next to this file (see l4d2_navgen.example.ini). Without it, a Steam install is assumed.
+Folders, compilers and game options of this machine are in l4d2_navgen.ini, next to
+this file. Without it, or without one of its keys, a Steam install is assumed.
 
 It reads the compiled map to find the start, items, ladders, saferooms and finale,
 opens the game on a temporary copy, runs Valve's own generator from those points,
@@ -51,7 +51,9 @@ Entity = Dict[str, str]
 TEMP = "navgen_tmp"  # every temporary file starts with this
 ERROR_LOG = Path("navgen_error.log")  # in the current folder, when something fails
 SCRIPTS = Path(__file__).resolve().parent / "vscripts"
-CONFIG = Path(__file__).resolve().parent / "l4d2_navgen.ini"  # optional
+# Optional; next to the .exe when frozen.
+CONFIG = (Path(sys.executable).parent if getattr(sys, "frozen", False)
+          else Path(__file__).resolve().parent) / "l4d2_navgen.ini"
 
 # Spawn attributes of nav areas.
 START, CHECKPOINT, FINALE = 128, 2048, 64
