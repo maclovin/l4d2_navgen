@@ -1,0 +1,85 @@
+# Pull requests: the scripts are checked, the programs built and checked; nothing is kept.
+# New tags: the same, with the tag as the version both programs show, and then the zip
+# is published as the release of that tag. Moving or deleting a tag publishes nothing.
+# GitHub sends no event when more than three tags are pushed at once: push them one by one.
+name: Build
+
+on:
+  pull_request:
+  push:
+    tags: ["*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event_name == 'pull_request' || !github.event.deleted
+    runs-on: windows-latest
+    env:
+      NOPAUSE: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # with the tags, so untagged builds get a version from git describe
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Check the scripts
+        run: python -m unittest discover -s tests -v
+
+      - name: Build
+        shell: cmd
+        env:
+          NAVGEN_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: scripts\build_exe.cmd
+
+      - name: Check the programs
+        env:
+          NAVGEN_CLI: bin\L4d2 Navgen\l4d2_navgen.exe
+          NAVGEN_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: python -m unittest discover -s tests -v
+
+      - name: Check the shortcut script
+        run: |
+          & "bin\L4d2 Navgen\scripts\create_shortcut.cmd"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'L4D2 Navgen GUI.lnk'
+          $target = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
+          if ($target -notlike '*\L4D2 Navgen GUI.exe') { throw "The shortcut opens '$target'" }
+
+      - name: Keep the zip for the release
+        if: github.ref_type == 'tag' && github.event.created
+        uses: actions/upload-artifact@v7
+        with:
+          name: zip
+          path: bin/L4d2 Navgen.zip
+          retention-days: 1
+
+  release:
+    if: github.ref_type == 'tag' && github.event.created
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: zip
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          zip="L4d2-Navgen-$TAG.zip"
+          mv "L4d2 Navgen.zip" "$zip"
+          # A release made on the GitHub page, which creates its tag, gets the zip added.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$zip" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" "$zip" --repo "$GITHUB_REPOSITORY" \
+              --title "L4d2 Navgen $TAG" --generate-notes
+          fi

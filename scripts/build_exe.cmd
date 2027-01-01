@@ -6,8 +6,8 @@ cd /d "%~dp0.."
 set "RC=0"
 
 set "PY="
-py -3 -c "import sys" >nul 2>&1 && set "PY=py -3"
-if not defined PY python -c "import sys" >nul 2>&1 && set "PY=python"
+python -c "import sys" >nul 2>&1 && set "PY=python"
+if not defined PY py -3 -c "import sys" >nul 2>&1 && set "PY=py -3"
 if not defined PY (
     echo Python 3 was not found. Install it from https://www.python.org and try again.
     goto :fail

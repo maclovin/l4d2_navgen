@@ -1475,9 +1475,27 @@ def compile_map(folder: Path, vmf: Path, tools: Sequence[Tool]) -> Path:
     return base.with_suffix(".bsp")
 
 
+def version() -> str:
+    """The tag the programs were built from or, running from a checkout, what git says."""
+    here = Path(__file__).resolve().parent
+    try:
+        return (here / "VERSION").read_text(encoding="utf-8").strip()  # made by the build
+    except OSError:
+        pass
+    try:
+        described = subprocess.run(
+            ["git", "describe", "--tags", "--always", "--dirty"], cwd=here,
+            capture_output=True, text=True, timeout=10,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        described = ""
+    return described or "dev"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Generate the navigation mesh (.nav) of a Left 4 Dead 2 map.")
+    parser.add_argument("--version", action="version", version=f"l4d2_navgen {version()}")
     parser.add_argument("map",
                         help="path to the .vmf or the .bsp, or the name of a map: its .vmf "
                              "in the source folders (default: sdk_content/mapsrc), or else "

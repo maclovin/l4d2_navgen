@@ -87,6 +87,15 @@ def color_title_bar(window):
         pass
 
 
+def app_version() -> str:
+    """The version l4d2_navgen reports; empty when it is not next to this file."""
+    try:
+        import l4d2_navgen
+    except ImportError:
+        return ""
+    return l4d2_navgen.version()
+
+
 # Fields of the settings window: key, label, kind (text, folder, folders, program), hint.
 SETTINGS = {
     "game": ("Game", [
@@ -441,6 +450,10 @@ class NavGenUI:
         self.btn_stop.pack(side="left", padx=(6, 0))
         ttk.Button(frame_btns, text="Clear log", command=self._clear_log).pack(side="right")
         ttk.Button(frame_btns, text="Settings...", command=self._open_settings).pack(side="right", padx=(0, 6))
+
+        # Packed before the log, so a smaller window shrinks the log instead.
+        self.footer = ttk.Label(self.root, style="Hint.TLabel", text=f"{APP_NAME} {app_version()}".strip())
+        self.footer.pack(side="bottom", anchor="e", padx=12, pady=(0, 6))
 
         frame_log = ttk.LabelFrame(self.root, text="Log")
         frame_log.pack(fill="both", expand=True, **pad)
