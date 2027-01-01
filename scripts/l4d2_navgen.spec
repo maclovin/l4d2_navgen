@@ -2,8 +2,19 @@
 # console, and the CLI, with one. The GUI hides the CLI's console, which the
 # compilers then reuse instead of each opening a window.
 import os
+import sys
 
 ROOT = os.path.dirname(SPECPATH)
+sys.path.insert(0, ROOT)
+from l4d2_navgen import version
+
+# What both programs show as their version: NAVGEN_VERSION, which the release
+# workflow sets to the tag, or else what git says about this checkout.
+VERSION = os.path.join(ROOT, "build", "VERSION")
+os.makedirs(os.path.dirname(VERSION), exist_ok=True)
+with open(VERSION, "w", encoding="utf-8") as f:
+    f.write(os.environ.get("NAVGEN_VERSION") or version())
+
 GUI_ICON = os.path.join(ROOT, "assets", "l4d2_navgen_gui.ico")
 CLI_ICON = os.path.join(ROOT, "assets", "l4d2_navgen_cli.ico")
 
@@ -15,7 +26,7 @@ gui = Analysis(
 cli = Analysis(
     [os.path.join(ROOT, "l4d2_navgen.py")],
     pathex=[ROOT],
-    datas=[(os.path.join(ROOT, "vscripts"), "vscripts")],
+    datas=[(os.path.join(ROOT, "vscripts"), "vscripts"), (VERSION, ".")],
     excludes=["tkinter"],
 )
 

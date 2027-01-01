@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import traceback
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -85,6 +86,49 @@ def color_title_bar(window):
                                                        ctypes.sizeof(value))
     except (AttributeError, OSError):
         pass
+
+
+def work_area(window) -> tuple:
+    """(left, top, right, bottom) of the monitor the window is on, without the taskbar."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class MonitorInfo(ctypes.Structure):
+                _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                            ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+
+            user32 = ctypes.WinDLL("user32")
+            user32.GetParent.restype = wintypes.HWND
+            user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+            user32.MonitorFromWindow.restype = wintypes.HMONITOR
+            user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(MonitorInfo)]
+            monitor = user32.MonitorFromWindow(user32.GetParent(window.winfo_id()), 2)  # nearest
+            info = MonitorInfo(cbSize=ctypes.sizeof(MonitorInfo))
+            if user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
+                area = info.rcWork
+                return area.left, area.top, area.right, area.bottom
+        except (AttributeError, OSError):
+            pass
+    return 0, 0, window.winfo_screenwidth(), window.winfo_screenheight()
+
+
+def show_error(kind, error, tb):
+    """Tk callback errors; pythonw and the .exe have no console to print them."""
+    lines = traceback.format_exception(kind, error, tb)
+    if sys.stderr:
+        sys.stderr.write("".join(lines))
+    messagebox.showerror(APP_NAME, "Something went wrong:\n\n" + "".join(lines[-6:]).strip())
+
+
+def app_version() -> str:
+    """The version l4d2_navgen reports; empty when it is not next to this file."""
+    try:
+        import l4d2_navgen
+    except ImportError:
+        return ""
+    return l4d2_navgen.version()
 
 
 # Fields of the settings window: key, label, kind (text, folder, folders, program), hint.
@@ -238,18 +282,31 @@ class SettingsWindow:
         self._show(self.loaded)
 
         self.win.update_idletasks()
-        x = parent.winfo_rootx() + (parent.winfo_width() - self.win.winfo_reqwidth()) // 2
-        y = parent.winfo_rooty() + (parent.winfo_height() - self.win.winfo_reqheight()) // 3
-        self.win.geometry(f"+{max(x, 0)}+{max(y, 0)}")
-        self.win.minsize(self.win.winfo_reqwidth(), self.win.winfo_reqheight())
+        width, height = self.win.winfo_reqwidth(), self.win.winfo_reqheight()
+        left, top, right, bottom = work_area(parent)
+        x = parent.winfo_rootx() + (parent.winfo_width() - width) // 2
+        y = parent.winfo_rooty() + (parent.winfo_height() - height) // 3
+        # On the monitor of the main window, borders and title bar included.
+        x = max(left, min(x, right - width - 16))
+        y = max(top, min(y, bottom - height - 40))
+        self.win.geometry(f"+{x}+{y}")
+        self.win.minsize(width, height)
         color_title_bar(self.win)
-        self.win.wait_visibility()
-        self.win.grab_set()
-        self.win.focus_set()
+        self.show()
         if error:
             messagebox.showwarning(
                 "Settings", f"{self.path} could not be read, so the fields show the defaults. "
                             f"Saving replaces the file.\n\n{error}", parent=self.win)
+
+    def show(self):
+        """Brings the window to the front; the main window waits until it closes."""
+        self.win.deiconify()
+        self.win.lift()
+        self.win.focus_force()
+        try:
+            self.win.grab_set()
+        except tk.TclError:  # not on screen yet
+            self.win.after(100, self.win.grab_set)
 
     def _build(self):
         body = ttk.Frame(self.win, padding=8)
@@ -397,6 +454,7 @@ class NavGenUI:
         else:
             self.script_path = os.path.join(self.script_dir, "l4d2_navgen.py")
         self.process = None
+        self.settings = None
 
         try:
             self.root.iconbitmap(default=os.path.join(self.script_dir, "assets", "l4d2_navgen_gui.ico"))
@@ -442,6 +500,10 @@ class NavGenUI:
         ttk.Button(frame_btns, text="Clear log", command=self._clear_log).pack(side="right")
         ttk.Button(frame_btns, text="Settings...", command=self._open_settings).pack(side="right", padx=(0, 6))
 
+        # Packed before the log, so a smaller window shrinks the log instead.
+        self.footer = ttk.Label(self.root, style="Hint.TLabel", text=f"{APP_NAME} {app_version()}".strip())
+        self.footer.pack(side="bottom", anchor="e", padx=12, pady=(0, 6))
+
         frame_log = ttk.LabelFrame(self.root, text="Log")
         frame_log.pack(fill="both", expand=True, **pad)
         self.log_box = text_widget(frame_log, wrap="word", font=MONO, state="disabled")
@@ -454,6 +516,9 @@ class NavGenUI:
             self.log_box.tag_config(tag, foreground=color)
 
     def _open_settings(self):
+        if self.settings and self.settings.win.winfo_exists():
+            self.settings.show()
+            return
         try:
             import l4d2_navgen
         except ImportError:
@@ -461,7 +526,7 @@ class NavGenUI:
                                  f"Keep this program in the same folder as l4d2_navgen.py.\n\n"
                                  f"Looked in:\n{self.script_dir}")
             return
-        SettingsWindow(self.root, l4d2_navgen)
+        self.settings = SettingsWindow(self.root, l4d2_navgen)
 
     def _browse_map(self):
         path = filedialog.askopenfilename(
@@ -595,6 +660,7 @@ class NavGenUI:
 
 if __name__ == "__main__":
     root = tk.Tk()
+    root.report_callback_exception = show_error
     apply_theme(root)
     NavGenUI(root)
     color_title_bar(root)

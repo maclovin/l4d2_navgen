@@ -17,9 +17,10 @@ and lists what is left to check.
   program works: leave its window alone.
 - Python 3.8 or newer, only to run the Python scripts
 
-## Building it yourself
+## Download
 
-`scripts\build_exe.cmd` makes `bin\L4d2 Navgen\` and a zip of it.
+Each version is a zip on the [Releases](https://github.com/maclovin/l4d2_navgen/releases)
+page. Unzip it anywhere you can write, not Program Files.
 
 | File | |
 |---|---|
@@ -28,8 +29,17 @@ and lists what is left to check.
 | `l4d2_navgen.ini` | The settings, read by both |
 | `scripts\create_shortcut.cmd` | Adds the GUI to the Desktop and the Start menu |
 
-Copy the whole folder anywhere you can write, not Program Files. The programs are not
-signed, so Windows may warn the first time: *More info*, *Run anyway*.
+The programs are not signed, so Windows may warn the first time: *More info*, *Run
+anyway*. The GUI shows its version at the bottom; the CLI, with `--version`.
+
+## Building it yourself
+
+`scripts\build_exe.cmd` makes `bin\L4d2 Navgen\` and a zip of it, like a release.
+`python -m unittest discover tests` checks the scripts without the game.
+
+On GitHub (`.github/workflows/build.yml`), pushing a tag builds the zip and publishes it
+as the release of that tag, which is the version the programs show. Pull requests are
+only checked: the tests, the build, and the tests again on the programs built.
 
 ## GUI
 
@@ -65,6 +75,7 @@ The map is a `.vmf`, a `.bsp`, or a name: its `.vmf` in the map sources, or else
 | `--margin UNITS` | Space kept around the playable area; `0` keeps everything. Default: `1500` |
 | `--game-dir DIR`, `--timeout SECONDS` | Override the settings |
 | `--config FILE` | Use another settings file |
+| `--version` | Show the version |
 
 The exit code is 0 on success. `-o`, `--margin` and `--game-dir` are not in the GUI.
 
