@@ -18,6 +18,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -91,7 +92,8 @@ class Script(unittest.TestCase):
 class CommandLine(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.dir = Path(self.tmp.name)
+        # Long names, as the script prints them: TEMP may have 8.3 ones (RUNNER~1).
+        self.dir = Path(self.tmp.name).resolve()
         self.game = self.dir / "game"
         (self.game / "left4dead2" / "maps").mkdir(parents=True)
         (self.game / "left4dead2.exe").write_bytes(b"")
@@ -193,6 +195,39 @@ class Gui(unittest.TestCase):
             app = self.gui.NavGenUI(root)
             root.update()
             self.assertEqual(app.footer.cget("text"), f"{self.gui.APP_NAME} {ng.version()}")
+        finally:
+            root.destroy()
+
+    def test_settings_open_once_and_on_the_screen(self):
+        tk = self.gui.tk
+        try:
+            root = tk.Tk()
+        except tk.TclError as e:
+            self.skipTest(f"no display: {e}")
+        try:
+            self.gui.apply_theme(root)
+            app = self.gui.NavGenUI(root)
+            root.geometry("620x440+100+3000")  # the main window below the screen
+            root.update()
+            left, top, right, bottom = self.gui.work_area(root)
+            with mock.patch.object(ng, "CONFIG", ROOT / "tests" / "missing.ini"):
+                app._open_settings()
+                app._open_settings()
+            root.update()
+            windows = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel)]
+            self.assertEqual(len(windows), 1)
+            win = windows[0]
+            self.assertTrue(win.winfo_viewable())
+            self.assertGreaterEqual(win.winfo_y(), top)
+            self.assertGreaterEqual(win.winfo_x(), left)
+            self.assertLessEqual(win.winfo_rootx() + win.winfo_width(), right)
+            # Whole on the screen, unless the screen is smaller than the window.
+            if win.winfo_y() > top:
+                self.assertLessEqual(win.winfo_rooty() + win.winfo_height(), bottom)
+            with mock.patch.object(self.gui.messagebox, "askyesno",
+                                   side_effect=AssertionError("asked about unsaved changes")):
+                app.settings.cancel()
+            self.assertFalse(win.winfo_exists())
         finally:
             root.destroy()
 
