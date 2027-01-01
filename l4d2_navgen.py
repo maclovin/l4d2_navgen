@@ -2,12 +2,15 @@
 """Generate the navigation mesh (.nav) of a Left 4 Dead 2 map.
 
     python l4d2_navgen.py mymap.vmf                 writes mymap.nav to the game's maps folder
+    python l4d2_navgen.py mymap.bsp                 writes mymap.nav next to the .bsp
     python l4d2_navgen.py mymap.vmf -o out/my.nav   writes to the given file
-    python l4d2_navgen.py mymap                     looks for mymap.vmf in sdk_content/mapsrc
+    python l4d2_navgen.py mymap                     looks for mymap.vmf in sdk_content/mapsrc,
+                                                    then for mymap.bsp in the game's maps folder
     python l4d2_navgen.py mymap --regenerate        ignores the existing .nav, starts over
 
-The game can only open compiled maps. If the game's maps folder already has a .bsp
-newer than the .vmf, that one is used; otherwise the script compiles a temporary copy.
+The game can only open compiled maps. A .bsp is used as it is. For a .vmf, the .bsp in
+the game's maps folder is used if it is newer; otherwise the script compiles a temporary
+copy.
 
 Folders, compilers and game options of this machine are in l4d2_navgen.ini, next to
 this file. Without it, or without one of its keys, a Steam install is assumed.
@@ -1054,9 +1057,23 @@ def nav_header(path: Path) -> Tuple[bool, Optional[int]]:
     return bool(data[16]), struct.unpack_from("<I", data, 12)[0]
 
 
+def connections(game: Game) -> List[Tuple[int, int, int]]:
+    """Every connection of the navmesh: (area, area it leads to, direction)."""
+    game.run(nut("connections"))
+    _, text = game.wait(r"^NG_CONNECTIONS \d+", "reading the connections")
+    found = []
+    for line in re.findall(r"^NG_C (.+)$", text, re.M):
+        area, *links = line.split()
+        for link in links:
+            direction, other = link.split(":")
+            found.append((int(area), int(other), int(direction)))
+    return found
+
+
 def add_missing(game: Game, info: MapInfo,
                 margin: float) -> Tuple[Set[AreaKey], Optional[Exploration]]:
-    """Adds navmesh where the loaded one has none; the areas already there stay as they are.
+    """Adds navmesh where the loaded one has none; the areas already there stay as they
+    are, and so do their connections.
 
     Returns the keys of the loaded areas and their exploration, or None in its place
     when areas were added, since then the exploration has to be done again.
@@ -1068,8 +1085,14 @@ def add_missing(game: Game, info: MapInfo,
     missing = find_missing(game, info.required_points(), cells, [])
     print(f"  Without navmesh: {missing.gaps} target(s), {missing.surfaces} surface(s)",
           flush=True)
-    if missing.seeds and generate_areas(game, info, missing.seeds, False, cells):
-        return kept, None
+    if missing.seeds:
+        # Where the generator works, it removes connections across gaps, even when it adds
+        # no area: jumps, climbs and drops, and any made by hand. They are put back.
+        before = connections(game)
+        if generate_areas(game, info, missing.seeds, False, cells):
+            game.run(nut("reconnect"), links=[list(c) for c in before])
+            game.wait(r"^NG_RECONNECTED", "restoring connections")
+            return kept, None
     return kept, exploration
 
 
@@ -1130,11 +1153,13 @@ def generate(folder: Path, bsp: Path, output: Path, options: Options) -> None:
             analyze_again = drawn > 0 or not options.fast
         else:
             analyzed, bsp_size = nav_header(output)
-            analyze_again = not options.fast and (added > 0 or drawn > 0 or not analyzed)
+            changed = bool(added or ladders or drawn or sum(links) or marks or delete
+                           or bsp_size != bsp.stat().st_size)
+            # The game saves a changed navmesh without its analysis.
+            analyze_again = not options.fast and (changed or not analyzed)
             print(f"  New: {added} area(s), {ladders} ladder(s), {drawn} elevator stop(s), "
                   f"{len(marks)} area(s) to mark", flush=True)
-            if not (added or ladders or drawn or sum(links) or marks or delete or analyze_again
-                    or bsp_size != bsp.stat().st_size):
+            if not (changed or analyze_again):
                 report(info, exploration)
                 print(f"Nothing to add: {output} already covers the map ({len(areas)} areas)")
                 return
@@ -1308,18 +1333,23 @@ def game_folder(given: Optional[Path]) -> Path:
     return folder
 
 
-def find_vmf(sources: Sequence[Path], name: str) -> Path:
-    """Accepts a path to a .vmf, or the name of a map in one of the source folders."""
+def find_map(sources: Sequence[Path], compiled: Path, name: str) -> Path:
+    """Accepts a path to a .vmf or a .bsp, or the name of a map: its .vmf in one of the
+    source folders, or else its .bsp in the compiled maps folder."""
     path = Path(name)
-    if path.suffix.lower() != ".vmf":
-        if path.suffix.lower() == ".bsp":
-            raise NavError("pass the .vmf, not the .bsp")
-        path = path.with_name(path.name + ".vmf")
-    for candidate in (path, *(folder / path for folder in sources)):
-        if candidate.is_file():
-            return candidate.resolve()
-    looked = "".join(f"\n    {folder}" for folder in sources)
-    raise NavError(f"map not found: {path}\n  Looked in the current folder and in:{looked}")
+    folders = {".vmf": list(sources), ".bsp": [compiled]}
+    wanted = ([path] if path.suffix.lower() in folders
+              else [path.with_name(path.name + suffix) for suffix in folders])
+    looked: List[Path] = []
+    for file in wanted:
+        places = folders[file.suffix.lower()]
+        for candidate in (file, *(folder / file for folder in places)):
+            if candidate.is_file():
+                return candidate.resolve()
+        looked += places
+    text = "".join(f"\n    {folder}" for folder in looked)
+    raise NavError(f"map not found: {' or '.join(map(str, wanted))}\n"
+                   f"  Looked in the current folder and in:{text}")
 
 
 # --------------------------------------------------------------------------
@@ -1449,10 +1479,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Generate the navigation mesh (.nav) of a Left 4 Dead 2 map.")
     parser.add_argument("map",
-                        help="path to the .vmf, or the name of a map in the source folders "
-                             "(default: sdk_content/mapsrc)")
+                        help="path to the .vmf or the .bsp, or the name of a map: its .vmf "
+                             "in the source folders (default: sdk_content/mapsrc), or else "
+                             "its .bsp in the game's maps folder")
     parser.add_argument("-o", "--output", type=Path, metavar="FILE",
-                        help="output .nav file (default: the game's maps folder)")
+                        help="output .nav file (default: next to the .bsp; for a .vmf, in "
+                             "the game's maps folder)")
     parser.add_argument("--regenerate", action="store_true",
                         help="ignore the existing .nav and build everything from scratch")
     parser.add_argument("--fast", action="store_true",
@@ -1479,15 +1511,19 @@ def main() -> int:
                           dry_run=args.dry_run, launch=config.launch,
                           timeout=config.timeout if args.timeout is None else args.timeout)
         folder = game_folder(args.game_dir or config.game)
-        vmf = find_vmf([folder / source for source in config.sources], args.map)
-        bsp = folder / config.maps / f"{vmf.stem}.bsp"
+        source = find_map([folder / source for source in config.sources],
+                          folder / config.maps, args.map)
+        vmf = source if source.suffix.lower() == ".vmf" else None
+        bsp = folder / config.maps / f"{source.stem}.bsp" if vmf else source
         output: Path = (args.output or bsp.with_suffix(".nav")).resolve()
         if output.suffix.lower() != ".nav":
             raise NavError("the output file must end in .nav")
         if OFFICIAL.match(output.stem) and folder in output.parents:
             raise NavError("this would replace the navmesh of an official map; use -o")
-        print(f"{vmf.name} -> {output}")
-        if bsp.is_file() and bsp.stat().st_mtime >= vmf.stat().st_mtime:
+        print(f"{source.name} -> {output}")
+        if vmf is None:
+            generate(folder, bsp, output, options)
+        elif bsp.is_file() and bsp.stat().st_mtime >= vmf.stat().st_mtime:
             print("  Using the compiled map that is already in the game")
             generate(folder, bsp, output, options)
         else:

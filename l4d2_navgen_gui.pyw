@@ -9,7 +9,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-APP_NAME = "L4d2 Navgen"
+APP_NAME = "L4D2 Navgen GUI"
 
 # True in the .exe made by scripts\build_exe.cmd.
 FROZEN = getattr(sys, "frozen", False)
@@ -399,7 +399,7 @@ class NavGenUI:
         self.process = None
 
         try:
-            self.root.iconbitmap(default=os.path.join(self.script_dir, "assets", "l4d2_navgen.ico"))
+            self.root.iconbitmap(default=os.path.join(self.script_dir, "assets", "l4d2_navgen_gui.ico"))
         except tk.TclError:
             pass
 
@@ -412,9 +412,9 @@ class NavGenUI:
         frame_map.pack(fill="x", **pad)
         self.var_map = tk.StringVar()
         ttk.Entry(frame_map, textvariable=self.var_map).pack(side="left", fill="x", expand=True, padx=(0, 6))
-        ttk.Button(frame_map, text="Browse...", command=self._browse_vmf).pack(side="right")
+        ttk.Button(frame_map, text="Browse...", command=self._browse_map).pack(side="right")
         ttk.Label(self.root, style="Hint.TLabel",
-                  text="A .vmf file, or the name of a map in the map sources (see Settings)."
+                  text="A .vmf or .bsp file, or the name of a map in the map folders (see Settings)."
                   ).pack(anchor="w", padx=12)
 
         frame_opts = ttk.LabelFrame(self.root, text="Options")
@@ -463,10 +463,10 @@ class NavGenUI:
             return
         SettingsWindow(self.root, l4d2_navgen)
 
-    def _browse_vmf(self):
+    def _browse_map(self):
         path = filedialog.askopenfilename(
-            title="Select the .vmf file of the map",
-            filetypes=[("Valve Map File", "*.vmf"), ("All files", "*.*")],
+            title="Select the map (.vmf or .bsp)",
+            filetypes=[("Maps", ("*.vmf", "*.bsp")), ("All files", "*.*")],
         )
         if path:
             self.var_map.set(os.path.normpath(path))
@@ -512,7 +512,7 @@ class NavGenUI:
     def _build_command(self):
         map_arg = self.var_map.get().strip()
         if not map_arg:
-            messagebox.showwarning("No map", "Choose a .vmf file or type the name of a map.")
+            messagebox.showwarning("No map", "Choose a .vmf or .bsp file, or type the name of a map.")
             return None
 
         if not os.path.exists(self.script_path):

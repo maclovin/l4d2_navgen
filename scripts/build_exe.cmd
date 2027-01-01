@@ -35,7 +35,7 @@ rem PyInstaller replaces its output folder; mirroring into bin instead keeps a F
 rem window open on it working. robocopy fails with 8 or more.
 robocopy "%OUT%" "bin\L4d2 Navgen" /mir /r:2 /w:1 /njh /njs /nfl /ndl /np >nul
 if errorlevel 8 (
-    echo Could not update bin\L4d2 Navgen. Close L4d2 Navgen if it is open, and try again.
+    echo Could not update bin\L4d2 Navgen. Close L4D2 Navgen GUI if it is open, and try again.
     goto :fail
 )
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
@@ -46,7 +46,7 @@ ie4uinit.exe -show >nul 2>&1
 
 echo.
 echo Done:
-echo   bin\L4d2 Navgen\L4d2 Navgen.exe
+echo   bin\L4d2 Navgen\L4D2 Navgen GUI.exe
 echo   bin\L4d2 Navgen.zip
 goto :end
 
